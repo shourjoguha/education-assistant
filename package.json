@@ -1,0 +1,27 @@
+{
+  "name": "education-assistant",
+  "version": "1.0.0",
+  "description": "Personalized Education Assistant with Interactive Knowledge Graphs",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently \"npm run backend:dev\" \"npm run frontend:dev\"",
+    "backend:dev": "cd backend && npm run dev",
+    "frontend:dev": "cd frontend && npm start",
+    "install:all": "npm install && cd backend && npm install && cd ../frontend && npm install",
+    "build": "cd frontend && npm run build",
+    "docker:up": "docker-compose up -d",
+    "docker:down": "docker-compose down"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "keywords": [
+    "education",
+    "knowledge-graph",
+    "learning",
+    "visualization",
+    "ai-assistant"
+  ],
+  "author": "",
+  "license": "MIT"
+}
