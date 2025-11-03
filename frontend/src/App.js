@@ -1,6 +1,6 @@
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
-import { ThemeProvider, createTheme } from '@mui/material/styles';
+import { ThemeProvider } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 
 // Components
@@ -10,31 +10,14 @@ import TopicPage from './pages/topic/TopicPage';
 import SearchPage from './pages/search/SearchPage';
 import AdminPage from './pages/admin/AdminPage';
 import DocumentsPage from './pages/documents/DocumentsPage';
+import ThemeShowcase from './components/common/ThemeShowcase';
 
-// Create theme
-const theme = createTheme({
-  palette: {
-    mode: 'light',
-    primary: {
-      main: '#1976d2',
-    },
-    secondary: {
-      main: '#dc004e',
-    },
-    background: {
-      default: '#f5f5f5',
-    },
-  },
-  typography: {
-    h4: {
-      fontWeight: 600,
-    },
-  },
-});
+// Theme
+import earthyTheme from './theme/earthyTheme';
 
 function App() {
   return (
-    <ThemeProvider theme={theme}>
+    <ThemeProvider theme={earthyTheme}>
       <CssBaseline />
       <Router>
         <Layout>
@@ -44,6 +27,7 @@ function App() {
             <Route path="/search" element={<SearchPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/documents" element={<DocumentsPage />} />
+            <Route path="/theme" element={<ThemeShowcase />} />
           </Routes>
         </Layout>
       </Router>

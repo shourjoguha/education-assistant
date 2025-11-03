@@ -63,6 +63,14 @@ class ServiceRegistry {
       const EventEmitter = require('events');
       return new EventEmitter();
     });
+    
+    // Python Service Client (singleton)
+    this.container.registerSingleton('PythonServiceClient', (logger, config) => {
+      const PythonServiceClient = require('../services/infrastructure/PythonServiceClient');
+      return new PythonServiceClient(logger, config);
+    }, {
+      dependencies: ['logger', 'config']
+    });
   }
 
   /**
@@ -116,11 +124,11 @@ class ServiceRegistry {
     });
 
     // Document Service (Consolidated)
-    this.container.registerSingleton('DocumentService', (documentRepo, cache, logger, config, eventEmitter) => {
+    this.container.registerSingleton('DocumentService', (documentRepo, cache, pythonClient, logger, config, eventEmitter) => {
       const DocumentService = require('../services/core/DocumentService');
-      return new DocumentService(documentRepo, cache, logger, config, eventEmitter);
+      return new DocumentService(documentRepo, cache, pythonClient, logger, config, eventEmitter);
     }, {
-      dependencies: ['DocumentRepository', 'cache', 'logger', 'config', 'eventEmitter'],
+      dependencies: ['DocumentRepository', 'cache', 'PythonServiceClient', 'logger', 'config', 'eventEmitter'],
       interfaces: ['IDocumentService'],
       tags: ['business-service', 'core-service']
     });

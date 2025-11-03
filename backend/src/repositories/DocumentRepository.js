@@ -108,6 +108,107 @@ class DocumentRepository extends BaseRepository {
   }
 
   /**
+   * Create single document chunk (updated for local embeddings)
+   */
+  async createChunk(chunkData) {
+    try {
+      const query = `
+        INSERT INTO document_chunks 
+        (document_id, chunk_index, content, content_type, embedding_384, embedding_model, metadata, created_at)
+        VALUES ($1, $2, $3, $4, $5::vector, $6, $7, CURRENT_TIMESTAMP)
+        RETURNING id, chunk_index
+      `;
+
+      const result = await this.db.executeQuery(query, [
+        chunkData.documentId,
+        chunkData.chunkIndex,
+        chunkData.content,
+        chunkData.contentType || 'text',
+        chunkData.embedding_384,
+        chunkData.embedding_model || 'sentence-transformers/all-MiniLM-L6-v2',
+        JSON.stringify(chunkData.metadata || {})
+      ]);
+
+      return result.rows[0];
+    } catch (error) {
+      this.logger.error('Error creating chunk:', error);
+      throw this.wrapDatabaseError(error, 'createChunk', chunkData);
+    }
+  }
+
+  /**
+   * Vector similarity search using 384-dimension embeddings
+   */
+  async searchByEmbedding384(queryEmbedding, options = {}) {
+    const { 
+      limit = 10,
+      minSimilarity = 0.7,
+      documentTypes = null,
+      useCache = true 
+    } = options;
+
+    const cacheKey = this.generateCacheKey('vectorSearch384', { 
+      embedding: queryEmbedding.slice(0, 5),
+      limit, 
+      minSimilarity,
+      documentTypes
+    });
+
+    if (useCache) {
+      const cached = await this.getFromCache(cacheKey);
+      if (cached) return cached;
+    }
+
+    try {
+      let query = `
+        SELECT 
+          dc.id,
+          dc.document_id,
+          dc.chunk_index,
+          dc.content,
+          d.title,
+          d.file_path,
+          d.content_type,
+          1 - (dc.embedding_384 <=> $1::vector) as similarity_score
+        FROM document_chunks dc
+        JOIN documents d ON dc.document_id = d.id
+        WHERE dc.embedding_384 IS NOT NULL
+          AND 1 - (dc.embedding_384 <=> $1::vector) >= $2
+      `;
+
+      const params = [JSON.stringify(queryEmbedding), minSimilarity];
+      let paramIndex = 3;
+
+      if (documentTypes && documentTypes.length > 0) {
+        query += ` AND d.content_type = ANY($${paramIndex})`;
+        params.push(documentTypes);
+        paramIndex++;
+      }
+
+      query += ` ORDER BY dc.embedding_384 <=> $1::vector LIMIT $${paramIndex}`;
+      params.push(limit);
+
+      const result = await this.db.executeQuery(query, params);
+
+      const searchResults = {
+        results: result.rows,
+        total: result.rows.length,
+        query_embedding_dimension: queryEmbedding.length,
+        similarity_threshold: minSimilarity
+      };
+
+      if (useCache) {
+        await this.setCache(cacheKey, searchResults, 300); // 5 minutes
+      }
+
+      return searchResults;
+    } catch (error) {
+      this.logger.error('Error in vector similarity search:', error);
+      throw this.wrapDatabaseError(error, 'searchByEmbedding384', options);
+    }
+  }
+
+  /**
    * Create document chunks with embeddings
    */
   async createChunks(documentId, chunks, options = {}) {
@@ -519,6 +620,39 @@ class DocumentRepository extends BaseRepository {
   }
 
   /**
+   * Find document by file path
+   */
+  async findByPath(filePath, options = {}) {
+    const { useCache = true } = options;
+    const cacheKey = this.generateCacheKey('findByPath', { filePath });
+
+    if (useCache) {
+      const cached = await this.getFromCache(cacheKey);
+      if (cached) return cached;
+    }
+
+    try {
+      const query = `
+        SELECT * FROM documents 
+        WHERE file_path = $1 
+        LIMIT 1
+      `;
+
+      const result = await this.db.executeQuery(query, [filePath]);
+      const document = result.rows[0] || null;
+
+      if (useCache && document) {
+        await this.setCache(cacheKey, document, this.getCacheTtl());
+      }
+
+      return document;
+    } catch (error) {
+      this.logger.error(`Error finding document by path ${filePath}:`, error);
+      throw this.wrapDatabaseError(error, 'findByPath', { filePath });
+    }
+  }
+
+  /**
    * Find documents by processing status
    */
   async findByProcessingStatus(status, options = {}) {
@@ -616,6 +750,479 @@ class DocumentRepository extends BaseRepository {
   estimateTokenCount(text) {
     // Rough estimation: ~4 characters per token
     return Math.ceil(text.length / 4);
+  }
+
+  /**
+   * Create document table
+   */
+  async createTable(tableData) {
+    try {
+      const query = `
+        INSERT INTO document_tables 
+        (document_id, page_number, table_data, table_text, position, quality_score, metadata, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP)
+        RETURNING id
+      `;
+
+      const result = await this.executeQuery(query, [
+        tableData.documentId,
+        tableData.pageNumber,
+        JSON.stringify(tableData.tableData),
+        tableData.tableText,
+        JSON.stringify(tableData.position || {}),
+        tableData.qualityScore || 0,
+        JSON.stringify(tableData.metadata || {})
+      ]);
+
+      this.logger.debug(`Created table for document ${tableData.documentId}`);
+      return result[0];
+
+    } catch (error) {
+      this.logger.error('Error creating document table:', error);
+      throw this.wrapDatabaseError(error, 'createTable', { tableData });
+    }
+  }
+
+  /**
+   * Get document tables
+   */
+  async getDocumentTables(documentId, options = {}) {
+    const { useCache = true } = options;
+    const cacheKey = this.generateCacheKey('getDocumentTables', { documentId });
+
+    try {
+      if (useCache) {
+        const cached = await this.getFromCache(cacheKey);
+        if (cached) return cached;
+      }
+
+      const query = `
+        SELECT id, page_number, table_data, table_text, position, quality_score, metadata, created_at
+        FROM document_tables
+        WHERE document_id = $1
+        ORDER BY page_number ASC, id ASC
+      `;
+
+      const result = await this.executeQuery(query, [documentId]);
+
+      if (useCache) {
+        await this.setCache(cacheKey, result, this.cacheTtl);
+      }
+
+      return result;
+
+    } catch (error) {
+      this.logger.error(`Error getting tables for document ${documentId}:`, error);
+      throw this.wrapDatabaseError(error, 'getDocumentTables', { documentId });
+    }
+  }
+
+  /**
+   * Create document image
+   */
+  async createImage(imageData) {
+    try {
+      const query = `
+        INSERT INTO document_images 
+        (document_id, page_number, image_index, file_path, format, width, height, 
+         quality_score, caption, position, metadata, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CURRENT_TIMESTAMP)
+        RETURNING id
+      `;
+
+      const result = await this.executeQuery(query, [
+        imageData.documentId,
+        imageData.pageNumber,
+        imageData.imageIndex,
+        imageData.filePath,
+        imageData.format,
+        imageData.width,
+        imageData.height,
+        imageData.qualityScore || 0,
+        imageData.caption,
+        JSON.stringify(imageData.position || {}),
+        JSON.stringify(imageData.metadata || {})
+      ]);
+
+      this.logger.debug(`Created image for document ${imageData.documentId}`);
+      return result[0];
+
+    } catch (error) {
+      this.logger.error('Error creating document image:', error);
+      throw this.wrapDatabaseError(error, 'createImage', { imageData });
+    }
+  }
+
+  /**
+   * Get document images
+   */
+  async getDocumentImages(documentId, options = {}) {
+    const { useCache = true } = options;
+    const cacheKey = this.generateCacheKey('getDocumentImages', { documentId });
+
+    try {
+      if (useCache) {
+        const cached = await this.getFromCache(cacheKey);
+        if (cached) return cached;
+      }
+
+      const query = `
+        SELECT id, page_number, image_index, file_path, format, width, height,
+               quality_score, caption, position, metadata, created_at
+        FROM document_images
+        WHERE document_id = $1
+        ORDER BY page_number ASC, image_index ASC
+      `;
+
+      const result = await this.executeQuery(query, [documentId]);
+
+      if (useCache) {
+        await this.setCache(cacheKey, result, this.cacheTtl);
+      }
+
+      return result;
+
+    } catch (error) {
+      this.logger.error(`Error getting images for document ${documentId}:`, error);
+      throw this.wrapDatabaseError(error, 'getDocumentImages', { documentId });
+    }
+  }
+
+  /**
+   * Create document entity
+   */
+  async createEntity(entityData) {
+    try {
+      const query = `
+        INSERT INTO document_entities 
+        (document_id, entity_type, entity_text, confidence, page_number, position, metadata, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP)
+        RETURNING id
+      `;
+
+      const result = await this.executeQuery(query, [
+        entityData.documentId,
+        entityData.entityType,
+        entityData.entityText,
+        entityData.confidence || 0,
+        entityData.pageNumber,
+        JSON.stringify(entityData.position || {}),
+        JSON.stringify(entityData.metadata || {})
+      ]);
+
+      this.logger.debug(`Created entity for document ${entityData.documentId}`);
+      return result[0];
+
+    } catch (error) {
+      this.logger.error('Error creating document entity:', error);
+      throw this.wrapDatabaseError(error, 'createEntity', { entityData });
+    }
+  }
+
+  /**
+   * Get document entities
+   */
+  async getDocumentEntities(documentId, options = {}) {
+    const { entityType = null, useCache = true } = options;
+    const cacheKey = this.generateCacheKey('getDocumentEntities', { documentId, entityType });
+
+    try {
+      if (useCache) {
+        const cached = await this.getFromCache(cacheKey);
+        if (cached) return cached;
+      }
+
+      let query = `
+        SELECT id, entity_type, entity_text, confidence, page_number, position, metadata, created_at
+        FROM document_entities
+        WHERE document_id = $1
+      `;
+
+      const params = [documentId];
+
+      if (entityType) {
+        query += ' AND entity_type = $2';
+        params.push(entityType);
+      }
+
+      query += ' ORDER BY page_number ASC, confidence DESC';
+
+      const result = await this.executeQuery(query, params);
+
+      if (useCache) {
+        await this.setCache(cacheKey, result, this.cacheTtl);
+      }
+
+      return result;
+
+    } catch (error) {
+      this.logger.error(`Error getting entities for document ${documentId}:`, error);
+      throw this.wrapDatabaseError(error, 'getDocumentEntities', { documentId });
+    }
+  }
+
+  /**
+   * Update document structure
+   */
+  async updateStructure(documentId, structure) {
+    try {
+      const query = `
+        UPDATE documents
+        SET structure = $1,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = $2
+        RETURNING id
+      `;
+
+      const result = await this.executeQuery(query, [
+        JSON.stringify(structure),
+        documentId
+      ]);
+
+      // Invalidate cache
+      await this.invalidateCache(documentId);
+
+      this.logger.debug(`Updated structure for document ${documentId}`);
+      return result[0];
+
+    } catch (error) {
+      this.logger.error(`Error updating structure for document ${documentId}:`, error);
+      throw this.wrapDatabaseError(error, 'updateStructure', { documentId });
+    }
+  }
+
+  /**
+   * Get document structure
+   */
+  async getDocumentStructure(documentId, options = {}) {
+    const { useCache = true } = options;
+    const cacheKey = this.generateCacheKey('getDocumentStructure', { documentId });
+
+    try {
+      if (useCache) {
+        const cached = await this.getFromCache(cacheKey);
+        if (cached) return cached;
+      }
+
+      const query = `
+        SELECT structure
+        FROM documents
+        WHERE id = $1
+      `;
+
+      const result = await this.executeQuery(query, [documentId]);
+
+      if (result.length === 0) {
+        return null;
+      }
+
+      const structure = result[0].structure;
+
+      if (useCache) {
+        await this.setCache(cacheKey, structure, this.cacheTtl);
+      }
+
+      return structure;
+
+    } catch (error) {
+      this.logger.error(`Error getting structure for document ${documentId}:`, error);
+      throw this.wrapDatabaseError(error, 'getDocumentStructure', { documentId });
+    }
+  }
+
+  /**
+   * Advanced search with filters for tables, images, and entities
+   */
+  async advancedSearch(query, options = {}) {
+    const {
+      includeText = true,
+      includeTables = false,
+      includeImages = false,
+      includeEntities = false,
+      entityTypes = null,
+      limit = 20,
+      useCache = true
+    } = options;
+
+    const cacheKey = this.generateCacheKey('advancedSearch', { 
+      query, includeText, includeTables, includeImages, includeEntities, entityTypes, limit 
+    });
+
+    try {
+      if (useCache) {
+        const cached = await this.getFromCache(cacheKey);
+        if (cached) return cached;
+      }
+
+      const results = {
+        text: [],
+        tables: [],
+        images: [],
+        entities: []
+      };
+
+      // Text search
+      if (includeText) {
+        results.text = await this.textSearch(query, { limit, useCache: false });
+      }
+
+      // Table search
+      if (includeTables) {
+        const tableQuery = `
+          SELECT dt.*, d.filename, d.title
+          FROM document_tables dt
+          JOIN documents d ON dt.document_id = d.id
+          WHERE dt.table_text ILIKE $1
+          ORDER BY dt.quality_score DESC
+          LIMIT $2
+        `;
+        results.tables = await this.executeQuery(tableQuery, [`%${query}%`, limit]);
+      }
+
+      // Image search (by caption)
+      if (includeImages) {
+        const imageQuery = `
+          SELECT di.*, d.filename, d.title
+          FROM document_images di
+          JOIN documents d ON di.document_id = d.id
+          WHERE di.caption ILIKE $1
+          ORDER BY di.quality_score DESC
+          LIMIT $2
+        `;
+        results.images = await this.executeQuery(imageQuery, [`%${query}%`, limit]);
+      }
+
+      // Entity search
+      if (includeEntities) {
+        let entityQuery = `
+          SELECT de.*, d.filename, d.title
+          FROM document_entities de
+          JOIN documents d ON de.document_id = d.id
+          WHERE de.entity_text ILIKE $1
+        `;
+
+        const params = [`%${query}%`];
+
+        if (entityTypes && entityTypes.length > 0) {
+          const placeholders = entityTypes.map((_, i) => `$${i + 2}`).join(', ');
+          entityQuery += ` AND de.entity_type IN (${placeholders})`;
+          params.push(...entityTypes);
+        }
+
+        entityQuery += ` ORDER BY de.confidence DESC LIMIT $${params.length + 1}`;
+        params.push(limit);
+
+        results.entities = await this.executeQuery(entityQuery, params);
+      }
+
+      if (useCache) {
+        await this.setCache(cacheKey, results, 900);
+      }
+
+      return results;
+
+    } catch (error) {
+      this.logger.error('Error performing advanced search:', error);
+      throw this.wrapDatabaseError(error, 'advancedSearch', { query, options });
+    }
+  }
+
+  /**
+   * Get document analytics
+   */
+  async getDocumentAnalytics(documentId, options = {}) {
+    const { useCache = true } = options;
+    const cacheKey = this.generateCacheKey('getDocumentAnalytics', { documentId });
+
+    try {
+      if (useCache) {
+        const cached = await this.getFromCache(cacheKey);
+        if (cached) return cached;
+      }
+
+      const analytics = {
+        document: null,
+        chunks: { total: 0, withEmbeddings: 0 },
+        tables: { total: 0, avgQuality: 0 },
+        images: { total: 0, avgQuality: 0 },
+        entities: { total: 0, byType: {} }
+      };
+
+      // Get document info
+      analytics.document = await this.findById(documentId);
+
+      // Get chunk stats
+      const chunkQuery = `
+        SELECT 
+          COUNT(*) as total,
+          COUNT(embedding) as with_embeddings
+        FROM document_chunks
+        WHERE document_id = $1
+      `;
+      const chunkResult = await this.executeQuery(chunkQuery, [documentId]);
+      analytics.chunks = {
+        total: parseInt(chunkResult[0].total),
+        withEmbeddings: parseInt(chunkResult[0].with_embeddings)
+      };
+
+      // Get table stats
+      const tableQuery = `
+        SELECT 
+          COUNT(*) as total,
+          AVG(quality_score) as avg_quality
+        FROM document_tables
+        WHERE document_id = $1
+      `;
+      const tableResult = await this.executeQuery(tableQuery, [documentId]);
+      analytics.tables = {
+        total: parseInt(tableResult[0].total),
+        avgQuality: parseFloat(tableResult[0].avg_quality) || 0
+      };
+
+      // Get image stats
+      const imageQuery = `
+        SELECT 
+          COUNT(*) as total,
+          AVG(quality_score) as avg_quality
+        FROM document_images
+        WHERE document_id = $1
+      `;
+      const imageResult = await this.executeQuery(imageQuery, [documentId]);
+      analytics.images = {
+        total: parseInt(imageResult[0].total),
+        avgQuality: parseFloat(imageResult[0].avg_quality) || 0
+      };
+
+      // Get entity stats
+      const entityQuery = `
+        SELECT 
+          entity_type,
+          COUNT(*) as count,
+          AVG(confidence) as avg_confidence
+        FROM document_entities
+        WHERE document_id = $1
+        GROUP BY entity_type
+      `;
+      const entityResult = await this.executeQuery(entityQuery, [documentId]);
+      analytics.entities.total = entityResult.reduce((sum, row) => sum + parseInt(row.count), 0);
+      analytics.entities.byType = entityResult.reduce((acc, row) => {
+        acc[row.entity_type] = {
+          count: parseInt(row.count),
+          avgConfidence: parseFloat(row.avg_confidence)
+        };
+        return acc;
+      }, {});
+
+      if (useCache) {
+        await this.setCache(cacheKey, analytics, 1800);
+      }
+
+      return analytics;
+
+    } catch (error) {
+      this.logger.error(`Error getting analytics for document ${documentId}:`, error);
+      throw this.wrapDatabaseError(error, 'getDocumentAnalytics', { documentId });
+    }
   }
 
   /**

@@ -30,7 +30,7 @@ describe('KnowledgeGraphService', () => {
     CacheMocks.setupSuccessfulCacheMocks(mockCache);
 
     mockLogger = TestHelpers.createMockLogger();
-    
+
     mockConfig = {
       get: jest.fn().mockImplementation((key, defaultValue) => {
         const configs = {
@@ -152,7 +152,7 @@ describe('KnowledgeGraphService', () => {
         userId: null
       });
       expect(mockCache.set).toHaveBeenCalled();
-      expect(mockEventEmitter.emit).toHaveBeenCalledWith('learning_path.generated', 
+      expect(mockEventEmitter.emit).toHaveBeenCalledWith('learning_path.generated',
         expect.objectContaining({
           fromTopic: 'JavaScript',
           toTopic: 'React',
@@ -281,7 +281,7 @@ describe('KnowledgeGraphService', () => {
 
       await expect(service.findLearningPaths('JavaScript', 'React', mockOptions))
         .rejects.toThrow('Database error');
-      
+
       expect(mockLogger.error).toHaveBeenCalledWith('Error finding learning paths:', error);
     });
   });
@@ -347,7 +347,7 @@ describe('KnowledgeGraphService', () => {
         minRelevanceScore: 0.3
       });
       expect(mockCache.set).toHaveBeenCalled();
-      expect(mockEventEmitter.emit).toHaveBeenCalledWith('recommendations.generated', 
+      expect(mockEventEmitter.emit).toHaveBeenCalledWith('recommendations.generated',
         expect.objectContaining({
           topic: 'JavaScript',
           count: 1

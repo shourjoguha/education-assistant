@@ -49,12 +49,26 @@ frontend/
 ```
 
 ## Key Service Layer (`/backend/src/services`)
-- `knowledgeGraphService.js` - Core graph operations, learning paths, recommendations
-- `contentService.js` - Content management and processing
-- `googleDocsCrawler.js` - Google Docs integration
-- `graphService.js` - Graph database operations
-- `topicMappingService.js` - Topic relationship mapping
-- `topicSyncService.js` - Topic synchronization
+### Core Services (`/core`)
+- `KnowledgeGraphService.js` - Core graph operations, learning paths, recommendations
+- `ContentService.js` - Content management and processing
+- `DocumentService.js` - Document processing and management
+- `SearchService.js` - Search functionality and indexing
+
+### Admin Services (`/admin`)
+- `TopicSyncService.js` - Topic synchronization between databases
+- `TopicMappingService.js` - Intelligent topic relationship mapping
+
+### Crawling Services (`/crawling`)
+- `GoogleDocsCrawler.js` - Google Docs integration and content extraction
+
+### Infrastructure Services (`/infrastructure`)
+- `CacheService.js` - Caching layer management
+- `DatabasePerformanceService.js` - Database optimization
+- `ResourceManagerService.js` - Resource monitoring and management
+
+### Base Services (`/base`)
+- `BaseService.js` - Base class for all services
 
 ## API Route Structure (`/backend/src/routes`)
 - `/api/health` - System health checks

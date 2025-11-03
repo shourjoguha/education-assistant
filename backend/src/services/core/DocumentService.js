@@ -9,13 +9,15 @@ const { pipeline } = require('stream/promises');
 /**
  * Consolidated Document Service
  * Handles document processing, streaming, and batch operations with proper memory management
+ * Supports hybrid architecture with Python microservice for advanced PDF processing
  */
 class DocumentService extends BaseService {
-  constructor(documentRepository, cacheService, logger, config, eventEmitter) {
+  constructor(documentRepository, cacheService, pythonServiceClient, logger, config, eventEmitter) {
     super(logger, config, eventEmitter);
     
     this.documentRepo = documentRepository;
     this.cache = cacheService;
+    this.pythonService = pythonServiceClient;
     
     // Configuration
     this.documentRepoPath = path.resolve(config.get('document.repoPath', '../document repo'));
@@ -26,6 +28,11 @@ class DocumentService extends BaseService {
     this.batchSize = config.get('document.batchSize', 5);
     this.processingTimeout = config.get('document.processingTimeout', 300000); // 5 minutes
     
+    // Processing mode configuration
+    this.usePythonService = config.get('document.usePythonService', true);
+    this.fallbackToBasic = config.get('document.fallbackToBasic', true);
+    this.pythonServiceTimeout = config.get('document.pythonServiceTimeout', 120000); // 2 minutes
+    
     this.supportedExtensions = ['.pdf', '.doc', '.docx', '.md', '.txt'];
     
     // Processing state
@@ -33,8 +40,17 @@ class DocumentService extends BaseService {
     this.activeProcesses = new Set();
     this.watcher = null;
     
-    // OpenAI client (initialized lazily)
-    this.openai = null;
+    // Processing statistics
+    this.stats = {
+      pythonProcessed: 0,
+      fallbackProcessed: 0,
+      failed: 0,
+      totalProcessingTime: 0
+    };
+    
+    // Embedding configuration
+    this.embeddingModel = config.get('embedding.model', 'local');
+    this.vectorDimension = config.get('embedding.dimension', 384);
   }
 
   /**
@@ -44,13 +60,60 @@ class DocumentService extends BaseService {
     // Initialize blob storage
     await this.initializeBlobStorage();
     
-    // Initialize OpenAI if configured
-    await this.initializeOpenAI();
+    // Initialize embedding service
+    await this.initializeEmbeddingService();
+    
+    // Initialize Python service if enabled
+    await this.initializePythonService();
     
     // Verify document repository exists
     await this.verifyDocumentRepository();
     
-    this.logger.info('DocumentService initialized successfully');
+    this.logger.info('DocumentService initialized successfully', {
+      pythonServiceEnabled: this.usePythonService && this.pythonService?.isHealthy,
+      fallbackEnabled: this.fallbackToBasic
+    });
+  }
+
+  /**
+   * Initialize Python service connection
+   */
+  async initializePythonService() {
+    if (!this.usePythonService || !this.pythonService) {
+      this.logger.info('Python service disabled or not configured');
+      return;
+    }
+
+    try {
+      // Start health checks
+      this.pythonService.startHealthChecks();
+      
+      // Listen to service events
+      this.pythonService.on('service.healthy', () => {
+        this.logger.info('Python service became healthy');
+        this.emitEvent('python.service.healthy');
+      });
+      
+      this.pythonService.on('service.unhealthy', (data) => {
+        this.logger.warn('Python service became unhealthy', data);
+        this.emitEvent('python.service.unhealthy', data);
+      });
+      
+      // Check initial health
+      const health = await this.pythonService.checkHealth();
+      
+      if (health.healthy) {
+        this.logger.info('Python service is healthy and ready');
+      } else {
+        this.logger.warn('Python service is not healthy, will use fallback processing');
+      }
+    } catch (error) {
+      this.logger.error('Failed to initialize Python service', error);
+      
+      if (!this.fallbackToBasic) {
+        throw new Error('Python service required but unavailable');
+      }
+    }
   }
 
   /**
@@ -68,21 +131,23 @@ class DocumentService extends BaseService {
   }
 
   /**
-   * Initialize OpenAI client if API key is available
+   * Initialize embedding service (local models via PDF service)
    */
-  async initializeOpenAI() {
-    const apiKey = this.config.get('openai.apiKey');
-    
-    if (apiKey && apiKey !== 'your_openai_api_key_here' && apiKey.startsWith('sk-')) {
+  async initializeEmbeddingService() {
+    if (this.embeddingModel === 'local' && this.pythonService) {
       try {
-        const { default: OpenAI } = await import('openai');
-        this.openai = new OpenAI({ apiKey });
-        this.logger.info('OpenAI client initialized for embeddings');
+        // Test PDF service availability
+        const isHealthy = await this.pythonService.isHealthy();
+        if (isHealthy) {
+          this.logger.info('Local embedding service initialized via PDF service');
+        } else {
+          this.logger.warn('PDF service not available - embeddings may be limited');
+        }
       } catch (error) {
-        this.logger.warn('Failed to initialize OpenAI client:', error.message);
+        this.logger.warn('Failed to initialize embedding service:', error.message);
       }
     } else {
-      this.logger.info('OpenAI not configured - embeddings disabled');
+      this.logger.info('Local embedding service not configured');
     }
   }
 
@@ -220,6 +285,7 @@ class DocumentService extends BaseService {
    */
   async processDocumentSafely(filePath, changeType) {
     const fileName = path.basename(filePath);
+    const startTime = Date.now();
     
     return this.execute('processDocument', async () => {
       // Calculate file hash for change detection
@@ -239,8 +305,15 @@ class DocumentService extends BaseService {
       await this.updateDocumentStatus(documentId, 'processing');
       
       try {
-        // Extract content using streaming where possible
-        const extractedContent = await this.extractContentStreaming(filePath);
+        // Route to appropriate processing method
+        const processingMethod = this.selectProcessingMethod(filePath);
+        let extractedContent;
+        
+        if (processingMethod === 'python') {
+          extractedContent = await this.processWithPythonService(filePath, documentId);
+        } else {
+          extractedContent = await this.processWithFallback(filePath);
+        }
         
         // Process content in chunks to manage memory
         await this.processContentInBatches(documentId, extractedContent);
@@ -251,18 +324,115 @@ class DocumentService extends BaseService {
         // Update processing status
         await this.updateDocumentStatus(documentId, 'completed');
         
-        this.logger.info(`Document processed successfully: ${fileName}`);
+        // Update statistics
+        const processingTime = Date.now() - startTime;
+        this.stats.totalProcessingTime += processingTime;
+        if (processingMethod === 'python') {
+          this.stats.pythonProcessed++;
+        } else {
+          this.stats.fallbackProcessed++;
+        }
+        
+        this.logger.info(`Document processed successfully: ${fileName}`, {
+          method: processingMethod,
+          processingTime: `${processingTime}ms`
+        });
+        
         this.emitEvent('document.processing.completed', { 
           documentId, 
           filePath, 
-          fileName 
+          fileName,
+          method: processingMethod,
+          processingTime
         });
         
       } catch (error) {
+        this.stats.failed++;
         await this.updateDocumentStatus(documentId, 'failed', error.message);
         throw error;
       }
     }, { filePath, changeType });
+  }
+
+  /**
+   * Select processing method based on file type and service availability
+   */
+  selectProcessingMethod(filePath) {
+    const fileExt = path.extname(filePath).toLowerCase();
+    
+    // Only use Python service for PDFs if enabled and healthy
+    if (fileExt === '.pdf' && this.usePythonService && this.pythonService?.isHealthy) {
+      return 'python';
+    }
+    
+    return 'fallback';
+  }
+
+  /**
+   * Process document using Python microservice
+   */
+  async processWithPythonService(filePath, documentId) {
+    try {
+      this.logger.debug(`Processing with Python service: ${path.basename(filePath)}`);
+      
+      const options = {
+        extract_tables: true,
+        extract_images: true,
+        extract_structure: true,
+        generate_embeddings: false, // We'll handle embeddings separately
+        ocr_enabled: true
+      };
+      
+      const result = await this.pythonService.processPdf(filePath, options);
+      
+      // Store additional data from Python service
+      if (result.tables && result.tables.length > 0) {
+        await this.storeTables(documentId, result.tables);
+      }
+      
+      if (result.images && result.images.length > 0) {
+        await this.storeImages(documentId, result.images, filePath);
+      }
+      
+      if (result.entities && result.entities.length > 0) {
+        await this.storeEntities(documentId, result.entities);
+      }
+      
+      if (result.structure) {
+        await this.storeStructure(documentId, result.structure);
+      }
+      
+      return {
+        text: result.text || '',
+        metadata: {
+          ...result.metadata,
+          extractionMethod: 'python-service',
+          quality: result.quality || {},
+          processingTime: result.processing_time
+        },
+        images: result.images || []
+      };
+    } catch (error) {
+      this.logger.error('Python service processing failed', error);
+      
+      // Fallback to basic processing if enabled
+      if (this.fallbackToBasic) {
+        this.logger.info('Falling back to basic PDF processing');
+        return await this.processWithFallback(filePath);
+      }
+      
+      throw error;
+    }
+  }
+
+  /**
+   * Process document using fallback (basic) method
+   */
+  async processWithFallback(filePath) {
+    this.logger.debug(`Processing with fallback method: ${path.basename(filePath)}`);
+    
+    // Use existing extraction logic
+    return await this.extractContentStreaming(filePath);
   }
 
   /**
@@ -393,22 +563,24 @@ class DocumentService extends BaseService {
     try {
       let embedding = null;
       
-      // Generate embedding if OpenAI is available
-      if (this.openai && chunk.content.length > 50) {
+      // Generate embedding using local models
+      if (this.pythonService && chunk.content.length > 50) {
         embedding = await this.generateEmbeddingWithRetry(chunk.content);
       }
       
-      // Store chunk in repository
+      // Store chunk in repository with new embedding column
       await this.documentRepo.createChunk({
         documentId,
         chunkIndex: chunk.index,
         content: chunk.content,
         contentType: chunk.type,
-        embedding: embedding ? `[${embedding.join(',')}]` : null,
+        embedding_384: embedding ? `[${embedding.join(',')}]` : null,
+        embedding_model: 'sentence-transformers/all-MiniLM-L6-v2',
         metadata: { 
           ...metadata, 
           length: chunk.content.length,
-          hasEmbedding: !!embedding
+          hasEmbedding: !!embedding,
+          embeddingModel: 'local'
         }
       });
       
@@ -421,24 +593,28 @@ class DocumentService extends BaseService {
   }
 
   /**
-   * Generate embedding with retry logic and rate limiting
+   * Generate embedding using local models via PDF service
    */
   async generateEmbeddingWithRetry(text, maxRetries = 3) {
-    if (!this.openai) {
-      throw new Error('OpenAI client not initialized');
+    if (!this.pythonService) {
+      throw new Error('PDF service not available for embedding generation');
     }
 
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
-        // Limit text length to prevent API errors
-        const truncatedText = text.substring(0, 8000);
+        // Limit text length for processing
+        const truncatedText = text.substring(0, 2000);
         
-        const response = await this.openai.embeddings.create({
-          model: 'text-embedding-ada-002',
-          input: truncatedText,
+        const response = await this.pythonService.generateEmbeddings([truncatedText], {
+          model: 'sentence-transformers/all-MiniLM-L6-v2',
+          normalize: true
         });
         
-        return response.data[0].embedding;
+        if (response.embeddings && response.embeddings.length > 0) {
+          return response.embeddings[0];
+        } else {
+          throw new Error('No embeddings returned from PDF service');
+        }
         
       } catch (error) {
         this.logger.warn(`Embedding generation attempt ${attempt}/${maxRetries} failed:`, error.message);
@@ -575,7 +751,9 @@ class DocumentService extends BaseService {
         activeProcesses: this.activeProcesses.size,
         queuedProcesses: this.processingQueue.size,
         watcherActive: !!this.watcher,
-        openaiAvailable: !!this.openai
+        pdfServiceAvailable: !!this.pythonService,
+        embeddingModel: this.embeddingModel,
+        vectorDimension: this.vectorDimension
       };
     });
   }
@@ -596,15 +774,15 @@ class DocumentService extends BaseService {
       this.validateInput({ query, options }, schema);
 
     return this.execute('searchDocuments', async () => {
-      if (!this.openai) {
-        throw new Error('Vector search requires OpenAI embeddings');
+      if (!this.pythonService) {
+        throw new Error('Vector search requires PDF service for embeddings');
       }
       
-      // Generate query embedding
+      // Generate query embedding using local models
       const queryEmbedding = await this.generateEmbeddingWithRetry(validQuery);
       
-      // Search using repository
-      return await this.documentRepo.searchByEmbedding(queryEmbedding, validOptions);
+      // Search using repository with new embedding column
+      return await this.documentRepo.searchByEmbedding384(queryEmbedding, validOptions);
     }, { query: validQuery });
   }
 
@@ -725,12 +903,15 @@ class DocumentService extends BaseService {
   async checkHealth() {
     try {
       const status = await this.getProcessingStatus();
+      const pythonServiceHealth = this.pythonService ? await this.pythonService.checkHealth() : null;
       
       return {
         status: 'healthy',
         processingStatus: status,
         blobStorageAccessible: await this.checkBlobStorageAccess(),
-        documentRepoAccessible: await this.checkDocumentRepoAccess()
+        documentRepoAccessible: await this.checkDocumentRepoAccess(),
+        pythonService: pythonServiceHealth,
+        processingStats: this.getProcessingStats()
       };
     } catch (error) {
       throw new Error(`Health check failed: ${error.message}`);
@@ -756,10 +937,131 @@ class DocumentService extends BaseService {
   }
 
   /**
+   * Store extracted tables from Python service
+   */
+  async storeTables(documentId, tables) {
+    try {
+      for (const table of tables) {
+        await this.documentRepo.createTable({
+          documentId,
+          pageNumber: table.page_number,
+          tableData: table.data,
+          tableText: table.text,
+          position: table.position,
+          qualityScore: table.quality_score,
+          metadata: table.metadata || {}
+        });
+      }
+      
+      this.logger.debug(`Stored ${tables.length} tables for document ${documentId}`);
+    } catch (error) {
+      this.logger.error('Error storing tables', error);
+    }
+  }
+
+  /**
+   * Store extracted images from Python service
+   */
+  async storeImages(documentId, images, originalFilePath) {
+    try {
+      for (const image of images) {
+        // Save image file if buffer provided
+        let imagePath = image.file_path;
+        
+        if (image.image_data) {
+          const imageFileName = `${path.basename(originalFilePath, path.extname(originalFilePath))}_page${image.page_number}_img${image.image_index}.${image.format || 'png'}`;
+          imagePath = path.join(this.blobStoragePath, 'images', imageFileName);
+          
+          const buffer = Buffer.from(image.image_data, 'base64');
+          await fs.writeFile(imagePath, buffer);
+        }
+        
+        await this.documentRepo.createImage({
+          documentId,
+          pageNumber: image.page_number,
+          imageIndex: image.image_index,
+          filePath: imagePath,
+          format: image.format,
+          width: image.width,
+          height: image.height,
+          qualityScore: image.quality_score,
+          caption: image.caption,
+          position: image.position,
+          metadata: image.metadata || {}
+        });
+      }
+      
+      this.logger.debug(`Stored ${images.length} images for document ${documentId}`);
+    } catch (error) {
+      this.logger.error('Error storing images', error);
+    }
+  }
+
+  /**
+   * Store extracted entities from Python service
+   */
+  async storeEntities(documentId, entities) {
+    try {
+      for (const entity of entities) {
+        await this.documentRepo.createEntity({
+          documentId,
+          entityType: entity.type,
+          entityText: entity.text,
+          confidence: entity.confidence,
+          pageNumber: entity.page_number,
+          position: entity.position,
+          metadata: entity.metadata || {}
+        });
+      }
+      
+      this.logger.debug(`Stored ${entities.length} entities for document ${documentId}`);
+    } catch (error) {
+      this.logger.error('Error storing entities', error);
+    }
+  }
+
+  /**
+   * Store document structure from Python service
+   */
+  async storeStructure(documentId, structure) {
+    try {
+      await this.documentRepo.updateStructure(documentId, {
+        sections: structure.sections || [],
+        hierarchy: structure.hierarchy || [],
+        readingOrder: structure.reading_order || [],
+        documentType: structure.document_type,
+        metadata: structure.metadata || {}
+      });
+      
+      this.logger.debug(`Stored structure for document ${documentId}`);
+    } catch (error) {
+      this.logger.error('Error storing structure', error);
+    }
+  }
+
+  /**
+   * Get processing statistics
+   */
+  getProcessingStats() {
+    return {
+      ...this.stats,
+      averageProcessingTime: this.stats.pythonProcessed + this.stats.fallbackProcessed > 0
+        ? this.stats.totalProcessingTime / (this.stats.pythonProcessed + this.stats.fallbackProcessed)
+        : 0,
+      pythonServiceStatus: this.pythonService?.getStatus() || { healthy: false }
+    };
+  }
+
+  /**
    * Cleanup resources
    */
   async onDispose() {
     await this.stopWatching();
+    
+    // Dispose Python service client
+    if (this.pythonService) {
+      await this.pythonService.dispose();
+    }
     
     // Cancel any active processes
     this.activeProcesses.clear();

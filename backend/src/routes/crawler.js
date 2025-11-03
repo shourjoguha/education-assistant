@@ -1,5 +1,5 @@
 const express = require('express');
-const { GoogleDocsCrawler } = require('../services/googleDocsCrawler');
+const { GoogleDocsCrawler } = require('../services/crawling/GoogleDocsCrawler');
 
 const router = express.Router();
 

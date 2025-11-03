@@ -1,6 +1,6 @@
 const express = require('express');
-const { syncTopicsToNeo4j, createSemanticRelationships, getTopicStats } = require('../services/topicSyncService');
-const { TopicMappingService } = require('../services/topicMappingService');
+const { syncTopicsToNeo4j, createSemanticRelationships, getTopicStats } = require('../services/admin/TopicSyncService');
+const { TopicMappingService } = require('../services/admin/TopicMappingService');
 
 const router = express.Router();
 

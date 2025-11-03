@@ -39,9 +39,70 @@ services:
       - redis_data:/data
     restart: unless-stopped
 
+  pdf-service:
+    build:
+      context: ./pdf-service
+      dockerfile: Dockerfile
+      platforms:
+        - linux/arm64
+        - linux/amd64
+    container_name: education-pdf-service
+    ports:
+      - "8000:8000"
+      - "9090:9090"  # Metrics port
+    environment:
+      - SERVICE_NAME=pdf-processing-service
+      - SERVICE_HOST=0.0.0.0
+      - SERVICE_PORT=8000
+      - LOG_LEVEL=INFO
+      - MAX_WORKERS=2
+      - MAX_BATCH_SIZE=32
+      - MAX_MEMORY_MB=8192
+      - ENABLE_GPU=true
+      - EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+      - MODEL_CACHE_DIR=/app/models
+      - ENABLE_OCR=true
+      - OCR_LANGUAGE=eng
+      - MAX_FILE_SIZE_MB=100
+      - CHUNK_SIZE=512
+      - CHUNK_OVERLAP=50
+      - BACKEND_URL=http://host.docker.internal:3001
+      - ENABLE_METRICS=true
+      - METRICS_PORT=9090
+    volumes:
+      # Mount model cache to persist downloads
+      - pdf_models:/app/models
+      # Mount temp directory for processing
+      - pdf_temp:/app/temp
+      # Mount uploads directory
+      - pdf_uploads:/app/uploads
+      # Mount document repo for file access
+      - ./document repo:/documents:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      - postgres
+      - redis
+    deploy:
+      resources:
+        limits:
+          cpus: '4'
+          memory: 8G
+        reservations:
+          cpus: '2'
+          memory: 4G
+
 volumes:
   neo4j_data:
   neo4j_logs:
   neo4j_import:
   postgres_data:
   redis_data:
+  pdf_models:
+  pdf_temp:
+  pdf_uploads:

@@ -94,24 +94,79 @@ const HomePage = () => {
   return (
     <Box>
       {/* Welcome Section */}
-      <Paper elevation={2} sx={{ p: 4, mb: 4, textAlign: 'center' }}>
-        <Typography variant="h3" component="h1" gutterBottom>
-          🎓 Education Assistant
+      <Paper 
+        elevation={0} 
+        sx={{ 
+          p: 5, 
+          mb: 4, 
+          textAlign: 'center',
+          background: 'linear-gradient(135deg, #F5F1EB 0%, #FAF8F5 100%)',
+          border: '1px solid',
+          borderColor: 'earthy.sandstone',
+          borderRadius: 3
+        }}
+      >
+        <Typography 
+          variant="h2" 
+          component="h1" 
+          gutterBottom
+          sx={{ 
+            color: 'primary.main',
+            fontWeight: 700,
+            mb: 2
+          }}
+        >
+          🌱 Education Assistant
         </Typography>
-        <Typography variant="h6" color="text.secondary" sx={{ mb: 2 }}>
+        <Typography 
+          variant="h5" 
+          color="text.secondary" 
+          sx={{ 
+            mb: 3,
+            fontWeight: 400,
+            maxWidth: 600,
+            mx: 'auto'
+          }}
+        >
           Explore interconnected knowledge through interactive visualizations
         </Typography>
-        <Typography variant="body1" color="text.secondary">
-          Discover learning paths, scrape educational content, and visualize topic relationships
+        <Typography 
+          variant="body1" 
+          color="text.secondary"
+          sx={{ 
+            maxWidth: 500,
+            mx: 'auto',
+            lineHeight: 1.7
+          }}
+        >
+          Discover learning paths, scrape educational content, and visualize topic relationships in a warm, intuitive environment
         </Typography>
       </Paper>
 
       {/* Content Scraper */}
-      <Paper elevation={1} sx={{ p: 3, mb: 4 }}>
-        <Typography variant="h5" gutterBottom>
+      <Paper 
+        elevation={0} 
+        sx={{ 
+          p: 4, 
+          mb: 4,
+          backgroundColor: 'background.paper',
+          border: '1px solid',
+          borderColor: 'earthy.cream',
+          borderRadius: 2
+        }}
+      >
+        <Typography 
+          variant="h5" 
+          gutterBottom
+          sx={{ 
+            color: 'secondary.main',
+            fontWeight: 600,
+            mb: 3
+          }}
+        >
           📚 Add Learning Content
         </Typography>
-        <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-end' }}>
+        <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-end', mb: 2 }}>
           <TextField
             fullWidth
             label="URL to scrape"
@@ -119,18 +174,27 @@ const HomePage = () => {
             value={scrapeUrl}
             onChange={(e) => setScrapeUrl(e.target.value)}
             disabled={scraping}
+            sx={{
+              '& .MuiOutlinedInput-root': {
+                backgroundColor: 'background.default',
+              }
+            }}
           />
           <Button
             variant="contained"
             onClick={handleScrapeContent}
             disabled={scraping || !scrapeUrl.trim()}
-            sx={{ minWidth: 120 }}
+            sx={{ 
+              minWidth: 120,
+              py: 1.5,
+              px: 3
+            }}
           >
-            {scraping ? <CircularProgress size={24} /> : 'Scrape'}
+            {scraping ? <CircularProgress size={24} color="inherit" /> : 'Scrape'}
           </Button>
         </Box>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          Enter a URL to extract and analyze educational content
+        <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
+          Enter a URL to extract and analyze educational content automatically
         </Typography>
       </Paper>
 
@@ -142,7 +206,16 @@ const HomePage = () => {
       )}
 
       {/* Topics Section */}
-      <Typography variant="h4" component="h2" gutterBottom>
+      <Typography 
+        variant="h4" 
+        component="h2" 
+        gutterBottom
+        sx={{ 
+          color: 'primary.main',
+          fontWeight: 600,
+          mb: 3
+        }}
+      >
         🔍 Explore Topics
       </Typography>
 
@@ -159,47 +232,75 @@ const HomePage = () => {
           {topics.map((topic) => (
             <Grid item xs={12} sm={6} md={4} lg={3} key={topic.id}>
               <Card 
-                elevation={2}
+                elevation={0}
                 sx={{ 
                   height: '100%', 
-                  transition: 'all 0.2s',
+                  transition: 'all 0.3s ease',
+                  border: '1px solid',
+                  borderColor: 'earthy.cream',
+                  backgroundColor: 'background.paper',
                   '&:hover': { 
-                    elevation: 4,
-                    transform: 'translateY(-2px)'
+                    transform: 'translateY(-4px)',
+                    boxShadow: '0 8px 24px rgba(184, 84, 80, 0.15)',
+                    borderColor: 'earthy.sandstone'
                   }
                 }}
               >
                 <CardActionArea 
                   onClick={() => handleTopicClick(topic.name)}
-                  sx={{ height: '100%', p: 2 }}
+                  sx={{ height: '100%', p: 0 }}
                 >
-                  <CardContent sx={{ textAlign: 'center' }}>
-                    <Box sx={{ fontSize: '2rem', mb: 2 }}>
+                  <CardContent sx={{ textAlign: 'center', p: 3 }}>
+                    <Box 
+                      sx={{ 
+                        fontSize: '2.5rem', 
+                        mb: 2,
+                        color: 'secondary.main'
+                      }}
+                    >
                       {getCategoryIcon(topic.category)}
                     </Box>
                     
-                    <Typography variant="h6" component="h3" gutterBottom>
+                    <Typography 
+                      variant="h6" 
+                      component="h3" 
+                      gutterBottom
+                      sx={{ 
+                        fontWeight: 600,
+                        color: 'text.primary',
+                        mb: 1.5
+                      }}
+                    >
                       {topic.name}
                     </Typography>
                     
                     <Typography 
                       variant="body2" 
                       color="text.secondary" 
-                      sx={{ mb: 2, minHeight: 40 }}
+                      sx={{ 
+                        mb: 3, 
+                        minHeight: 40,
+                        lineHeight: 1.5
+                      }}
                     >
                       {topic.description}
                     </Typography>
                     
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
                       <Chip 
                         label={topic.category} 
                         size="small" 
-                        variant="outlined"
+                        sx={{
+                          backgroundColor: 'earthy.moss',
+                          color: 'white',
+                          fontWeight: 500
+                        }}
                       />
                       <Chip 
                         label={`Level ${topic.difficulty_level}`}
                         size="small"
                         color={getDifficultyColor(topic.difficulty_level)}
+                        sx={{ fontWeight: 500 }}
                       />
                     </Box>
                   </CardContent>

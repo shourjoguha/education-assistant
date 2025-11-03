@@ -21,10 +21,15 @@ import {
 
 const Search = styled('div')(({ theme }) => ({
   position: 'relative',
-  borderRadius: theme.shape.borderRadius,
-  backgroundColor: alpha(theme.palette.common.white, 0.15),
+  borderRadius: 8,
+  backgroundColor: alpha(theme.palette.common.white, 0.2),
+  border: `1px solid ${alpha(theme.palette.common.white, 0.3)}`,
   '&:hover': {
-    backgroundColor: alpha(theme.palette.common.white, 0.25),
+    backgroundColor: alpha(theme.palette.common.white, 0.3),
+  },
+  '&:focus-within': {
+    backgroundColor: alpha(theme.palette.common.white, 0.35),
+    border: `1px solid ${alpha(theme.palette.common.white, 0.5)}`,
   },
   marginLeft: 0,
   width: '100%',
@@ -148,18 +153,19 @@ const Layout = ({ children }) => {
       <Paper 
         elevation={0} 
         sx={{ 
-          backgroundColor: 'grey.100', 
+          backgroundColor: 'background.accent', 
           px: 3, 
-          py: 1,
+          py: 1.5,
           borderBottom: 1,
-          borderColor: 'grey.200'
+          borderColor: 'earthy.stone'
         }}
       >
-        <Typography variant="body2" color="text.secondary">
-          {location.pathname === '/' && 'Home'}
-          {location.pathname.startsWith('/topic/') && `Topic: ${decodeURIComponent(location.pathname.split('/topic/')[1])}`}
-          {location.pathname.startsWith('/search') && 'Search Results'}
-          {location.pathname === '/admin' && 'Admin Dashboard'}
+        <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
+          {location.pathname === '/' && '🏠 Home'}
+          {location.pathname.startsWith('/topic/') && `📚 Topic: ${decodeURIComponent(location.pathname.split('/topic/')[1])}`}
+          {location.pathname.startsWith('/search') && '🔍 Search Results'}
+          {location.pathname === '/admin' && '⚙️ Admin Dashboard'}
+          {location.pathname === '/documents' && '📄 Document Management'}
         </Typography>
       </Paper>
 

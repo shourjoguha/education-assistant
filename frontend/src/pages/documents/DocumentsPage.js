@@ -168,16 +168,41 @@ const DocumentsPage = () => {
   return (
     <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
       <Box sx={{ mb: 4 }}>
-        <Typography variant="h4" component="h1" gutterBottom>
-          Document Management
+        <Typography 
+          variant="h3" 
+          component="h1" 
+          gutterBottom
+          sx={{ 
+            color: 'primary.main',
+            fontWeight: 700,
+            mb: 2
+          }}
+        >
+          📄 Document Management
         </Typography>
-        <Typography variant="body1" color="text.secondary" gutterBottom>
+        <Typography 
+          variant="h6" 
+          color="text.secondary" 
+          gutterBottom
+          sx={{ 
+            fontWeight: 400,
+            lineHeight: 1.6
+          }}
+        >
           Manage and search through your document repository with AI-powered embeddings
         </Typography>
       </Box>
 
       {/* Control Panel */}
-      <Card sx={{ mb: 3 }}>
+      <Card 
+        elevation={0}
+        sx={{ 
+          mb: 3,
+          border: '1px solid',
+          borderColor: 'earthy.cream',
+          backgroundColor: 'background.paper'
+        }}
+      >
         <CardContent>
           <Grid container spacing={2} alignItems="center">
             <Grid item xs={12} md={6}>
@@ -233,7 +258,15 @@ const DocumentsPage = () => {
 
       {/* Processing Status */}
       {processingStatus.length > 0 && (
-        <Card sx={{ mb: 3 }}>
+        <Card 
+          elevation={0}
+          sx={{ 
+            mb: 3,
+            border: '1px solid',
+            borderColor: 'earthy.cream',
+            backgroundColor: 'background.accent'
+          }}
+        >
           <CardContent>
             <Typography variant="h6" gutterBottom>Processing Status</Typography>
             <Grid container spacing={2}>
@@ -261,7 +294,19 @@ const DocumentsPage = () => {
         <Grid container spacing={3}>
           {documents.map((doc) => (
             <Grid item xs={12} md={6} lg={4} key={doc.id}>
-              <Card>
+              <Card
+                elevation={0}
+                sx={{
+                  border: '1px solid',
+                  borderColor: 'earthy.cream',
+                  backgroundColor: 'background.paper',
+                  transition: 'all 0.2s ease',
+                  '&:hover': {
+                    borderColor: 'earthy.sandstone',
+                    boxShadow: '0 4px 12px rgba(184, 84, 80, 0.1)'
+                  }
+                }}
+              >
                 <CardContent>
                   <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
                     <Description sx={{ mr: 1, color: 'text.secondary' }} />

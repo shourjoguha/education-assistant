@@ -95,17 +95,86 @@ const KnowledgeGraph = ({ data, topicName, onNodeClick, width = 800, height = 60
       .force('center', d3.forceCenter(innerWidth / 2, innerHeight / 2))
       .force('collision', d3.forceCollide().radius(40));
 
-    // Color scale for different node types
-    const colorScale = d3.scaleOrdinal()
-      .domain(['topic', 'content', 'concept'])
-      .range(['#1976d2', '#dc004e', '#388e3c']);
+    // Define gradients and shadows for 3D effect
+    const defs = svg.append('defs');
+    
+    // Create drop shadow filter
+    const dropShadow = defs.append('filter')
+      .attr('id', 'drop-shadow')
+      .attr('x', '-50%')
+      .attr('y', '-50%')
+      .attr('width', '200%')
+      .attr('height', '200%');
+    
+    dropShadow.append('feDropShadow')
+      .attr('dx', 2)
+      .attr('dy', 2)
+      .attr('stdDeviation', 3)
+      .attr('flood-color', 'rgba(0,0,0,0.3)');
+
+    // Create radial gradients for 3D effect
+    const createGradient = (id, color) => {
+      const gradient = defs.append('radialGradient')
+        .attr('id', id)
+        .attr('cx', '30%')
+        .attr('cy', '30%')
+        .attr('r', '70%');
+      
+      gradient.append('stop')
+        .attr('offset', '0%')
+        .attr('stop-color', d3.color(color).brighter(0.8));
+      
+      gradient.append('stop')
+        .attr('offset', '70%')
+        .attr('stop-color', color);
+      
+      gradient.append('stop')
+        .attr('offset', '100%')
+        .attr('stop-color', d3.color(color).darker(0.5));
+      
+      return `url(#${id})`;
+    };
+
+    // Color scale for different node types with earthy theme colors
+    const nodeColors = {
+      topic: '#B85450',      // Terracotta
+      content: '#7A8471',    // Sage green  
+      concept: '#8B9A5B',    // Moss green
+      unknown: '#A8A8A8'     // Stone gray
+    };
+
+    // Create gradients for each node type
+    Object.entries(nodeColors).forEach(([type, color]) => {
+      createGradient(`gradient-${type}`, color);
+    });
+    
+    // Special gradient for highlighted topic
+    createGradient('gradient-highlight', '#D4756F');
+
+    // Color scale function
+    const getNodeFill = (d) => {
+      if (d.id === topicName) {
+        return 'url(#gradient-highlight)';
+      }
+      const type = d.type || 'unknown';
+      return `url(#gradient-${type})`;
+    };
+
+    // Function to determine text color based on node color for better contrast
+    const getTextColor = (d) => {
+      const type = d.type || 'unknown';
+      const baseColor = d.id === topicName ? '#D4756F' : nodeColors[type];
+      const brightness = d3.color(baseColor).rgb();
+      const luminance = (0.299 * brightness.r + 0.587 * brightness.g + 0.114 * brightness.b) / 255;
+      return luminance > 0.5 ? '#2C2C2C' : '#FFFFFF';
+    };
 
     // Create links
     const link = g.append('g')
       .selectAll('line')
       .data(links)
       .join('line')
-      .attr('stroke', '#999')
+      .attr('stroke', '#8B8B8B')
       .attr('stroke-opacity', 0.6)
       .attr('stroke-width', 2);
 
@@ -117,37 +186,89 @@ const KnowledgeGraph = ({ data, topicName, onNodeClick, width = 800, height = 60
       .attr('cursor', 'pointer')
       .call(drag(simulation));
 
-    // Add circles to nodes
+    // Add circles to nodes with 3D effect
     node.append('circle')
       .attr('r', d => d.id === topicName ? 25 : 20)
-      .attr('fill', d => d.id === topicName ? '#ff5722' : colorScale(d.type || 'topic'))
-      .attr('stroke', '#fff')
-      .attr('stroke-width', d => d.id === topicName ? 3 : 2);
+      .attr('fill', getNodeFill)
+      .attr('stroke', '#FFFFFF')
+      .attr('stroke-width', d => d.id === topicName ? 3 : 2)
+      .attr('filter', 'url(#drop-shadow)');
 
-    // Add labels to nodes
+    // Add text background for better readability
+    node.append('circle')
+      .attr('r', d => {
+        const text = d.label || d.id;
+        const fontSize = d.id === topicName ? 14 : 12;
+        return Math.max(text.length * fontSize * 0.3, d.id === topicName ? 20 : 16);
+      })
+      .attr('fill', 'rgba(255, 255, 255, 0.9)')
+      .attr('stroke', 'rgba(0, 0, 0, 0.1)')
+      .attr('stroke-width', 1)
+      .style('opacity', 0);
+
+    // Add labels to nodes with better contrast
     node.append('text')
       .text(d => d.label || d.id)
       .attr('font-size', d => d.id === topicName ? '14px' : '12px')
-      .attr('font-weight', d => d.id === topicName ? 'bold' : 'normal')
+      .attr('font-weight', d => d.id === topicName ? 'bold' : '600')
       .attr('text-anchor', 'middle')
       .attr('dy', '0.35em')
-      .attr('fill', '#fff')
-      .attr('pointer-events', 'none');
+      .attr('fill', getTextColor)
+      .attr('stroke', d => getTextColor(d) === '#FFFFFF' ? 'rgba(0,0,0,0.4)' : 'rgba(255,255,255,0.9)')
+      .attr('stroke-width', '0.8px')
+      .attr('paint-order', 'stroke fill')
+      .attr('pointer-events', 'none')
+      .style('font-family', 'Inter, system-ui, sans-serif')
+      .style('text-shadow', d => getTextColor(d) === '#FFFFFF' ? '1px 1px 2px rgba(0,0,0,0.5)' : '1px 1px 2px rgba(255,255,255,0.8)');
 
     // Add hover effects
     node.on('mouseenter', function(event, d) {
-      d3.select(this).select('circle')
+      const nodeGroup = d3.select(this);
+      
+      // Enhance the main circle
+      nodeGroup.select('circle:first-child')
         .transition()
         .duration(200)
         .attr('r', d => d.id === topicName ? 30 : 25)
-        .attr('stroke-width', 4);
+        .attr('stroke-width', 4)
+        .attr('stroke', '#FFD700'); // Gold highlight
+      
+      // Show text background
+      nodeGroup.select('circle:nth-child(2)')
+        .transition()
+        .duration(200)
+        .style('opacity', 0.9);
+      
+      // Enhance text
+      nodeGroup.select('text')
+        .transition()
+        .duration(200)
+        .attr('font-size', d => d.id === topicName ? '16px' : '14px')
+        .attr('font-weight', 'bold');
     })
     .on('mouseleave', function(event, d) {
-      d3.select(this).select('circle')
+      const nodeGroup = d3.select(this);
+      
+      // Reset main circle
+      nodeGroup.select('circle:first-child')
         .transition()
         .duration(200)
         .attr('r', d => d.id === topicName ? 25 : 20)
-        .attr('stroke-width', d => d.id === topicName ? 3 : 2);
+        .attr('stroke-width', d => d.id === topicName ? 3 : 2)
+        .attr('stroke', '#FFFFFF');
+      
+      // Hide text background
+      nodeGroup.select('circle:nth-child(2)')
+        .transition()
+        .duration(200)
+        .style('opacity', 0);
+      
+      // Reset text
+      nodeGroup.select('text')
+        .transition()
+        .duration(200)
+        .attr('font-size', d => d.id === topicName ? '14px' : '12px')
+        .attr('font-weight', d => d.id === topicName ? 'bold' : '600');
     })
     .on('click', function(event, d) {
       if (onNodeClick) {
@@ -227,7 +348,15 @@ const KnowledgeGraph = ({ data, topicName, onNodeClick, width = 800, height = 60
 
   return (
     <Box sx={{ textAlign: 'center' }}>
-      <svg ref={svgRef} style={{ border: '1px solid #e0e0e0', borderRadius: 4 }} />
+      <svg 
+        ref={svgRef} 
+        style={{ 
+          border: '1px solid #D4B896', 
+          borderRadius: 8,
+          backgroundColor: '#FFFFFF',
+          boxShadow: '0 2px 8px rgba(0, 0, 0, 0.1)'
+        }} 
+      />
       <Typography variant="caption" display="block" sx={{ mt: 1 }} color="text.secondary">
         Drag nodes to rearrange • Click nodes to explore • Use mouse wheel to zoom
       </Typography>

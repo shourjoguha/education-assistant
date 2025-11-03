@@ -472,6 +472,318 @@ class DocumentController extends BaseController {
     });
   }
 
+  /**
+   * Get document structure
+   * GET /api/documents/:id/structure
+   */
+  async getDocumentStructure(req, res, next) {
+    return this.handleRequest(req, res, next, async (req, res) => {
+      const params = this.validateParams(req, BaseController.createIdSchema());
+      const { id } = params;
+
+      const structure = await this.documentRepository.getDocumentStructure(id);
+      
+      if (!structure) {
+        const NotFoundError = require('../utils/errors/NotFoundError');
+        throw new NotFoundError('Document structure', id);
+      }
+
+      return this.formatResponse(structure, { documentId: id });
+    });
+  }
+
+  /**
+   * Get document tables
+   * GET /api/documents/:id/tables
+   */
+  async getDocumentTables(req, res, next) {
+    return this.handleRequest(req, res, next, async (req, res) => {
+      const params = this.validateParams(req, BaseController.createIdSchema());
+      const { id } = params;
+
+      const tables = await this.documentRepository.getDocumentTables(id);
+
+      return this.formatResponse(tables, {
+        documentId: id,
+        count: tables.length
+      });
+    });
+  }
+
+  /**
+   * Get specific table
+   * GET /api/documents/:id/tables/:tableId
+   */
+  async getTable(req, res, next) {
+    return this.handleRequest(req, res, next, async (req, res) => {
+      const params = this.validateParams(req, this.getTableParamsSchema());
+      const { id, tableId } = params;
+
+      const tables = await this.documentRepository.getDocumentTables(id);
+      const table = tables.find(t => t.id === parseInt(tableId));
+
+      if (!table) {
+        const NotFoundError = require('../utils/errors/NotFoundError');
+        throw new NotFoundError('Table', tableId);
+      }
+
+      return this.formatResponse(table);
+    });
+  }
+
+  /**
+   * Get document images
+   * GET /api/documents/:id/images
+   */
+  async getDocumentImages(req, res, next) {
+    return this.handleRequest(req, res, next, async (req, res) => {
+      const params = this.validateParams(req, BaseController.createIdSchema());
+      const { id } = params;
+
+      const images = await this.documentRepository.getDocumentImages(id);
+
+      return this.formatResponse(images, {
+        documentId: id,
+        count: images.length
+      });
+    });
+  }
+
+  /**
+   * Get specific image
+   * GET /api/documents/:id/images/:imageId
+   */
+  async getImage(req, res, next) {
+    return this.handleRequest(req, res, next, async (req, res) => {
+      const params = this.validateParams(req, this.getImageParamsSchema());
+      const { id, imageId } = params;
+
+      const images = await this.documentRepository.getDocumentImages(id);
+      const image = images.find(img => img.id === parseInt(imageId));
+
+      if (!image) {
+        const NotFoundError = require('../utils/errors/NotFoundError');
+        throw new NotFoundError('Image', imageId);
+      }
+
+      return this.formatResponse(image);
+    });
+  }
+
+  /**
+   * Get document entities
+   * GET /api/documents/:id/entities
+   */
+  async getDocumentEntities(req, res, next) {
+    return this.handleRequest(req, res, next, async (req, res) => {
+      const params = this.validateParams(req, BaseController.createIdSchema());
+      const query = this.validateQuery(req, this.getEntitiesSchema());
+      const { id } = params;
+      const { entityType } = query;
+
+      const entities = await this.documentRepository.getDocumentEntities(id, { entityType });
+
+      return this.formatResponse(entities, {
+        documentId: id,
+        count: entities.length,
+        entityType: entityType || 'all'
+      });
+    });
+  }
+
+  /**
+   * Advanced search with filters
+   * POST /api/documents/search/advanced
+   */
+  async advancedSearch(req, res, next) {
+    return this.handleRequest(req, res, next, async (req, res) => {
+      const body = this.validateBody(req, this.getAdvancedSearchSchema());
+      const { query, options } = body;
+
+      const results = await this.documentRepository.advancedSearch(query, options);
+
+      return this.formatResponse(results, {
+        query,
+        totalResults: {
+          text: results.text.length,
+          tables: results.tables.length,
+          images: results.images.length,
+          entities: results.entities.length
+        }
+      });
+    });
+  }
+
+  /**
+   * Create batch processing job
+   * POST /api/documents/batch
+   */
+  async createBatch(req, res, next) {
+    return this.handleRequest(req, res, next, async (req, res) => {
+      const body = this.validateBody(req, this.getCreateBatchSchema());
+      const { filePaths, options } = body;
+
+      const batch = await this.documentService.batchProcessingService.createBatch(filePaths, {
+        ...options,
+        userId: req.user?.id
+      });
+
+      return this.formatResponse(batch, { created: true });
+    });
+  }
+
+  /**
+   * Schedule batch processing
+   * POST /api/documents/batch/schedule
+   */
+  async scheduleBatch(req, res, next) {
+    return this.handleRequest(req, res, next, async (req, res) => {
+      const body = this.validateBody(req, this.getScheduleBatchSchema());
+      const { filePaths, scheduledTime, options } = body;
+
+      const batch = await this.documentService.batchProcessingService.scheduleBatch(
+        filePaths,
+        scheduledTime,
+        {
+          ...options,
+          userId: req.user?.id
+        }
+      );
+
+      return this.formatResponse(batch, { scheduled: true });
+    });
+  }
+
+  /**
+   * Get batch status
+   * GET /api/documents/batch/:batchId
+   */
+  async getBatchStatus(req, res, next) {
+    return this.handleRequest(req, res, next, async (req, res) => {
+      const params = this.validateParams(req, this.getBatchIdSchema());
+      const { batchId } = params;
+
+      const status = await this.documentService.batchProcessingService.getBatchStatus(batchId);
+
+      return this.formatResponse(status);
+    });
+  }
+
+  /**
+   * Cancel batch
+   * POST /api/documents/batch/:batchId/cancel
+   */
+  async cancelBatch(req, res, next) {
+    return this.handleRequest(req, res, next, async (req, res) => {
+      const params = this.validateParams(req, this.getBatchIdSchema());
+      const { batchId } = params;
+
+      const result = await this.documentService.batchProcessingService.cancelBatch(batchId);
+
+      return this.formatResponse(result, { cancelled: true });
+    });
+  }
+
+  /**
+   * Pause batch
+   * POST /api/documents/batch/:batchId/pause
+   */
+  async pauseBatch(req, res, next) {
+    return this.handleRequest(req, res, next, async (req, res) => {
+      const params = this.validateParams(req, this.getBatchIdSchema());
+      const { batchId } = params;
+
+      const result = await this.documentService.batchProcessingService.pauseBatch(batchId);
+
+      return this.formatResponse(result, { paused: true });
+    });
+  }
+
+  /**
+   * Resume batch
+   * POST /api/documents/batch/:batchId/resume
+   */
+  async resumeBatch(req, res, next) {
+    return this.handleRequest(req, res, next, async (req, res) => {
+      const params = this.validateParams(req, this.getBatchIdSchema());
+      const { batchId } = params;
+
+      const result = await this.documentService.batchProcessingService.resumeBatch(batchId);
+
+      return this.formatResponse(result, { resumed: true });
+    });
+  }
+
+  /**
+   * Get all batches
+   * GET /api/documents/batch
+   */
+  async getAllBatches(req, res, next) {
+    return this.handleRequest(req, res, next, async (req, res) => {
+      const query = this.validateQuery(req, this.getBatchListSchema());
+
+      const result = await this.documentService.batchProcessingService.getAllBatches(query);
+
+      return this.formatResponse(result.batches, {
+        pagination: {
+          page: result.page,
+          limit: result.limit,
+          total: result.total
+        }
+      });
+    });
+  }
+
+  /**
+   * Get batch statistics
+   * GET /api/documents/batch/stats
+   */
+  async getBatchStatistics(req, res, next) {
+    return this.handleRequest(req, res, next, async (req, res) => {
+      const stats = this.documentService.batchProcessingService.getStatistics();
+
+      return this.formatResponse(stats);
+    });
+  }
+
+  /**
+   * Get document quality metrics
+   * GET /api/documents/:id/quality
+   */
+  async getDocumentQuality(req, res, next) {
+    return this.handleRequest(req, res, next, async (req, res) => {
+      const params = this.validateParams(req, BaseController.createIdSchema());
+      const { id } = params;
+
+      const analytics = await this.documentRepository.getDocumentAnalytics(id);
+
+      const quality = {
+        documentId: id,
+        chunkQuality: {
+          total: analytics.chunks.total,
+          withEmbeddings: analytics.chunks.withEmbeddings,
+          embeddingCoverage: analytics.chunks.total > 0
+            ? (analytics.chunks.withEmbeddings / analytics.chunks.total * 100).toFixed(2)
+            : 0
+        },
+        tableQuality: {
+          total: analytics.tables.total,
+          avgQuality: analytics.tables.avgQuality.toFixed(2)
+        },
+        imageQuality: {
+          total: analytics.images.total,
+          avgQuality: analytics.images.avgQuality.toFixed(2)
+        },
+        entityExtraction: {
+          total: analytics.entities.total,
+          byType: analytics.entities.byType
+        }
+      };
+
+      return this.formatResponse(quality);
+    });
+  }
+
   // Validation Schemas
 
   getDocumentsListSchema() {
@@ -556,6 +868,83 @@ class DocumentController extends BaseController {
       period: Joi.string().valid('day', 'week', 'month', 'year').default('week'),
       fileType: Joi.string().valid('pdf', 'doc', 'docx', 'txt', 'md').optional(),
       status: Joi.string().valid('pending', 'processing', 'completed', 'failed').optional()
+    });
+  }
+
+  getTableParamsSchema() {
+    return Joi.object({
+      id: Joi.number().integer().positive().required(),
+      tableId: Joi.number().integer().positive().required()
+    });
+  }
+
+  getImageParamsSchema() {
+    return Joi.object({
+      id: Joi.number().integer().positive().required(),
+      imageId: Joi.number().integer().positive().required()
+    });
+  }
+
+  getEntitiesSchema() {
+    return Joi.object({
+      entityType: Joi.string().valid(
+        'concept', 'definition', 'citation', 'equation', 'code', 'person', 'organization'
+      ).optional()
+    });
+  }
+
+  getAdvancedSearchSchema() {
+    return Joi.object({
+      query: Joi.string().min(1).max(500).required(),
+      options: Joi.object({
+        includeText: Joi.boolean().default(true),
+        includeTables: Joi.boolean().default(false),
+        includeImages: Joi.boolean().default(false),
+        includeEntities: Joi.boolean().default(false),
+        entityTypes: Joi.array().items(Joi.string()).optional(),
+        limit: Joi.number().integer().min(1).max(100).default(20)
+      }).optional()
+    });
+  }
+
+  getCreateBatchSchema() {
+    return Joi.object({
+      filePaths: Joi.array().items(Joi.string()).min(1).max(100).required(),
+      options: Joi.object({
+        priority: Joi.string().valid('low', 'normal', 'high').default('normal'),
+        notifyOnComplete: Joi.boolean().default(false),
+        notificationEmail: Joi.string().email().optional(),
+        processingMode: Joi.string().valid('fast', 'balanced', 'quality').default('balanced'),
+        retryFailed: Joi.boolean().default(true),
+        maxRetries: Joi.number().integer().min(0).max(5).default(3)
+      }).optional()
+    });
+  }
+
+  getScheduleBatchSchema() {
+    return Joi.object({
+      filePaths: Joi.array().items(Joi.string()).min(1).max(100).required(),
+      scheduledTime: Joi.date().iso().greater('now').required(),
+      options: Joi.object({
+        priority: Joi.string().valid('low', 'normal', 'high').default('normal'),
+        notifyOnComplete: Joi.boolean().default(true),
+        notificationEmail: Joi.string().email().optional(),
+        processingMode: Joi.string().valid('fast', 'balanced', 'quality').default('balanced')
+      }).optional()
+    });
+  }
+
+  getBatchIdSchema() {
+    return Joi.object({
+      batchId: Joi.string().required()
+    });
+  }
+
+  getBatchListSchema() {
+    return Joi.object({
+      ...BaseController.createPaginationSchema().describe().keys,
+      status: Joi.string().valid('pending', 'processing', 'completed', 'failed', 'cancelled', 'paused').optional(),
+      priority: Joi.string().valid('low', 'normal', 'high').optional()
     });
   }
 }

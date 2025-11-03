@@ -1,0 +1,34 @@
+Design Patterns in Software Engineering
+
+This is a test document about design patterns. Design patterns are reusable solutions to commonly occurring problems in software design. They represent best practices and provide a common vocabulary for developers.
+
+Key Design Patterns:
+
+1. Singleton Pattern
+   - Ensures a class has only one instance
+   - Provides global access to that instance
+   - Useful for logging, database connections, etc.
+
+2. Factory Pattern
+   - Creates objects without specifying their exact class
+   - Promotes loose coupling
+   - Makes code more flexible and maintainable
+
+3. Observer Pattern
+   - Defines a one-to-many dependency between objects
+   - When one object changes state, all dependents are notified
+   - Commonly used in MVC architectures
+
+4. Strategy Pattern
+   - Defines a family of algorithms
+   - Makes them interchangeable
+   - Allows algorithm selection at runtime
+
+These patterns help create more maintainable, flexible, and reusable code. They are essential knowledge for any software developer working on complex systems.
+
+Topics covered:
+- Object-oriented programming
+- Software architecture
+- Code reusability
+- Design principles
+- Best practices

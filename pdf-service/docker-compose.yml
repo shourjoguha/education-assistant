@@ -1,0 +1,63 @@
+version: '3.8'
+
+services:
+  pdf-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      platforms:
+        - linux/arm64
+    container_name: pdf-processing-service
+    ports:
+      - "8000:8000"
+      - "9090:9090"  # Metrics port
+    environment:
+      - SERVICE_NAME=pdf-processing-service
+      - SERVICE_HOST=0.0.0.0
+      - SERVICE_PORT=8000
+      - LOG_LEVEL=INFO
+      - MAX_WORKERS=2
+      - MAX_BATCH_SIZE=10
+      - MAX_MEMORY_MB=4096
+      - ENABLE_GPU=false
+      - EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+      - MODEL_CACHE_DIR=/app/models
+      - ENABLE_OCR=true
+      - OCR_LANGUAGE=eng
+      - MAX_FILE_SIZE_MB=100
+      - CHUNK_SIZE=512
+      - CHUNK_OVERLAP=50
+      - BACKEND_URL=http://host.docker.internal:3001
+      - ENABLE_METRICS=true
+      - METRICS_PORT=9090
+    volumes:
+      # Mount model cache to persist downloads
+      - pdf-models:/app/models
+      # Mount temp directory for processing
+      - pdf-temp:/app/temp
+      # Mount uploads directory
+      - pdf-uploads:/app/uploads
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health/live"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 4G
+        reservations:
+          cpus: '1'
+          memory: 2G
+
+volumes:
+  pdf-models:
+    driver: local
+  pdf-temp:
+    driver: local
+  pdf-uploads:
+    driver: local

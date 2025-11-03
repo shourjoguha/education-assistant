@@ -1,0 +1,27 @@
+# Testing-only requirements (minimal dependencies for running tests)
+# Use this for faster test setup without heavy ML dependencies
+
+# Core testing framework
+pytest==7.4.4
+pytest-asyncio==0.23.3
+pytest-cov==0.4.1
+
+# FastAPI for integration tests
+fastapi==0.109.0
+httpx==0.26.0
+python-multipart==0.0.6
+
+# Basic utilities needed by tests
+numpy==1.26.3
+psutil==5.9.8
+pydantic==2.5.3
+pydantic-settings==2.1.0
+python-dotenv==1.0.1
+aiofiles==23.2.1
+
+# For mocking (already included with pytest)
+# unittest.mock is built-in
+
+# Note: Heavy ML dependencies (torch, transformers, sentence-transformers) 
+# are NOT included here. Tests mock these dependencies.
+# For full functionality, use: pip install -r requirements.txt

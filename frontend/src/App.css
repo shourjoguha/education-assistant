@@ -1,38 +1,74 @@
+/* Main App Styles with Earthy Theme */
 .App {
-  text-align: center;
-}
-
-.App-logo {
-  height: 40vmin;
-  pointer-events: none;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .App-logo {
-    animation: App-logo-spin infinite 20s linear;
-  }
-}
-
-.App-header {
-  background-color: #282c34;
   min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  font-size: calc(10px + 2vmin);
-  color: white;
+  background-color: #FAF8F5;
 }
 
-.App-link {
-  color: #61dafb;
+/* Utility classes for earthy colors */
+.text-primary {
+  color: #B85450 !important;
 }
 
-@keyframes App-logo-spin {
+.text-secondary {
+  color: #7A8471 !important;
+}
+
+.bg-accent {
+  background-color: #F5F1EB !important;
+}
+
+.bg-sandstone {
+  background-color: #D4B896 !important;
+}
+
+.bg-moss {
+  background-color: #8B9A5B !important;
+}
+
+/* Custom animations */
+@keyframes fadeIn {
   from {
-    transform: rotate(0deg);
+    opacity: 0;
+    transform: translateY(10px);
   }
   to {
-    transform: rotate(360deg);
+    opacity: 1;
+    transform: translateY(0);
   }
+}
+
+.fade-in {
+  animation: fadeIn 0.3s ease-out;
+}
+
+/* Loading states */
+.loading-shimmer {
+  background: linear-gradient(90deg, #F5F1EB 25%, #E5E1DB 50%, #F5F1EB 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+/* Enhanced focus states */
+.focus-ring:focus-visible {
+  outline: 2px solid #B85450;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Custom shadows */
+.shadow-warm {
+  box-shadow: 0 4px 12px rgba(184, 84, 80, 0.15);
+}
+
+.shadow-warm-lg {
+  box-shadow: 0 8px 24px rgba(184, 84, 80, 0.2);
 }

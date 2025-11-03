@@ -85,7 +85,7 @@ services:
 
   # Database Services
   postgres:
-    image: postgres:15-alpine
+    image: ankane/pgvector:v0.5.1
     container_name: education-postgres
     restart: unless-stopped
     environment:
@@ -232,6 +232,65 @@ services:
           memory: 256M
           cpus: '0.25'
 
+  # PDF Processing Service
+  pdf-service:
+    build:
+      context: ./pdf-service
+      dockerfile: Dockerfile
+      platforms:
+        - linux/arm64
+        - linux/amd64
+    container_name: education-pdf-service
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+      - "9090:9090"  # Metrics port
+    environment:
+      - SERVICE_NAME=pdf-processing-service
+      - SERVICE_HOST=0.0.0.0
+      - SERVICE_PORT=8000
+      - LOG_LEVEL=INFO
+      - MAX_WORKERS=4
+      - MAX_BATCH_SIZE=32
+      - MAX_MEMORY_MB=16384
+      - ENABLE_GPU=false  # Set to true if GPU available
+      - EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+      - MODEL_CACHE_DIR=/app/models
+      - ENABLE_OCR=true
+      - OCR_LANGUAGE=eng
+      - MAX_FILE_SIZE_MB=100
+      - CHUNK_SIZE=512
+      - CHUNK_OVERLAP=50
+      - BACKEND_URL=http://backend:3001
+      - ENABLE_METRICS=true
+      - METRICS_PORT=9090
+    volumes:
+      - pdf_models:/app/models
+      - pdf_temp:/app/temp
+      - pdf_uploads:/app/uploads
+      - backend_storage:/documents:ro  # Access to document storage
+    networks:
+      - app-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s  # Allow time for model downloads
+    deploy:
+      resources:
+        limits:
+          memory: 8G
+          cpus: '4'
+        reservations:
+          memory: 4G
+          cpus: '2'
+
   # Reverse Proxy
   nginx:
     image: nginx:alpine
@@ -248,6 +307,7 @@ services:
     depends_on:
       - frontend
       - backend
+      - pdf-service
     networks:
       - app-network
     deploy:
@@ -291,4 +351,10 @@ volumes:
   nginx_logs:
     driver: local
   ssl_certs:
+    driver: local
+  pdf_models:
+    driver: local
+  pdf_temp:
+    driver: local
+  pdf_uploads:
     driver: local
